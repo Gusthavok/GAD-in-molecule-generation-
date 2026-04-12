@@ -67,7 +67,7 @@ All experiments use the default configuration (`config.py`) and the temperature 
 
 **Valid molecules vs. temperature — a sweet spot:** The count of valid molecules is not monotone. Mid-range temperatures (~0.3–0.6) consistently yield the most discoveries:
 - *Too low ($\tau \approx 0$)*: the search gets trapped near the argmax path. Unexplored leaves always carry an optimistic $c$-score of 1, so the algorithm must exhaust all dead-end branches before backtracking. The problem is compounded by the extremely low base rate of grammatically valid SMILES (estimated ~$10^{-4}$): it takes a very long time to demote bad branches.
-- *Too high ($\tau > 1$)*: sampling is nearly uniform, so the search wastes iterations on highly improbable token sequences that virtually never produce valid molecules.
+- *Too high ($\tau > 1.2$)*: sampling is nearly uniform, so the search wastes iterations on highly improbable token sequences that virtually never produce valid molecules.
 
 **Effect of more iterations:** Doubling iterations from 400 → 800 roughly doubles the valid count at all temperatures (except for $\tau=0$), and slightly narrows the gap between temperatures — all runs begin to cover a larger fraction of the tree, diluting the temperature effect.
 
@@ -91,6 +91,18 @@ The prefix trees below make the temperature effect immediately visible. Each gre
 
 The graphs for other temperatures are available in graphs/
 
+## Conclusion
+
+Temperature-scaled traversal is a simple but effective modification to GBFSGS for constrained molecular generation. Injecting $\tau$ at every routing junction breaks the greedy lock-in that pure argmax suffers from, enabling the search to cover structurally diverse regions of chemical space without sacrificing the $O(k)$ memory efficiency of the original algorithm.
+
+The experiments confirm a clear three-regime behaviour:
+
+- **$\tau \to 0$ (argmax):** fast initial convergence to a narrow cluster of molecules, then near-complete stagnation as the algorithm is forced to exhaustively demote dead-end branches before backtracking.
+- **$\tau \approx 0.3$–$0.6$ (moderate):** the best balance — the search escapes local maxima early enough to find the largest number of valid, chemically diverse molecules within a fixed iteration budget.
+- **$\tau > 1.2$ (high exploration):** good structural diversity but diminishing yield, as sampling becomes closer to uniform and most visited sequences are too improbable to satisfy the hard constraints.
+
+A fundamental bottleneck remains: because the base rate of grammatically valid SMILES is extremely low (~$10^{-4}$), unexplored leaves always carry an optimistic $c$-score of 1, making it slow to prune bad branches regardless of temperature. This suggests that significant imporvement could be made by predicting a tighter prior estimates for unexplored nodes.
+
 ## Repository Structure
 
 | File | Purpose |
@@ -106,6 +118,8 @@ The graphs for other temperatures are available in graphs/
 | `generate_tree_graph.py` | Renders a compressed SMILES-prefix tree from a result CSV using Graphviz |
 | `results/` | Output directory for CSV files |
 | `graphs/` | Output directory for tree visualisations |
+
+# Implementation
 
 ## Installation
 

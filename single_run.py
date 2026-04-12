@@ -11,25 +11,18 @@ from evaluator import MolecularConstraintEvaluator
 from llm_interface import LLMInterface
 from metrics import print_metrics
 from search import GBFSGSSearch
+import config
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="GBFSGS molecular generation")
-    parser.add_argument("--temp", type=float, default=0.7,
-                        help="Traversal temperature (default: 0.7; lower = greedier)")
-    parser.add_argument("--iterations", type=int, default=500,
-                        help="Number of search iterations (default: 500)")
+    parser.add_argument("--temp", type=float, default=config.DEFAULT_TEMPERATURE,
+                        help="Traversal temperature (default: config.DEFAULT_TEMPERATURE; lower = greedier)")
+    parser.add_argument("--iterations", type=int, default=config.DEFAULT_ITERATIONS,
+                        help="Number of search iterations (default: config.DEFAULT_ITERATIONS)")
     args = parser.parse_args()
 
-    constraints = {
-        'min_aromatic_rings': 2,
-        'min_h_acceptors': 2,
-        'min_h_donors': 2,
-        'max_h_acceptors': 10,
-        'max_h_donors': 5,
-        'max_logp': 5,
-        'max_molecular_weight': 400,
-    }
+    constraints = config.CONSTRAINTS
 
     print("Initializing GBFSGS molecular generation system...")
     print(f"Target constraints: {constraints}")
@@ -39,7 +32,7 @@ if __name__ == "__main__":
     evaluator = MolecularConstraintEvaluator(target_constraints=constraints)
     print("✓ Molecular constraint evaluator initialized")
 
-    llm = LLMInterface(model_name="entropy/gpt2_zinc_87m")
+    llm = LLMInterface(model_name=config.MODEL_NAME)
     print("✓ LLM interface initialized")
 
     search = GBFSGSSearch(llm=llm, evaluator=evaluator)
@@ -49,9 +42,9 @@ if __name__ == "__main__":
     print("=" * 60)
 
     valid_smiles, final_root = search.search(
-        initial_prompt="C",
+        initial_prompt=config.INITIAL_PROMPT,
         num_iterations=args.iterations,
-        top_k=5,
+        top_k=config.TOP_K,
         temperature=args.temp
     )
 

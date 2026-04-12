@@ -23,22 +23,15 @@ from evaluator import MolecularConstraintEvaluator
 from llm_interface import LLMInterface
 from metrics import tanimoto_diversity, dlca_diversity
 from search import GBFSGSSearch
+import config
 
 
 # ---------------------------------------------------------------------------
-# Fixed benchmark configuration
+# Configuration is loaded from config.py
 # ---------------------------------------------------------------------------
-CONSTRAINTS = {
-    'min_aromatic_rings': 2,
-    'min_h_acceptors': 2,
-    'min_h_donors': 2,
-    'max_h_acceptors': 10,
-    'max_h_donors': 5,
-    'max_logp': 5,
-    'max_molecular_weight': 400,
-}
-DEFAULT_TEMPERATURES = [0.1, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0]
-DEFAULT_ITERATIONS = 500
+CONSTRAINTS         = config.CONSTRAINTS
+DEFAULT_TEMPERATURES = config.DEFAULT_TEMPERATURES
+DEFAULT_ITERATIONS  = config.DEFAULT_ITERATIONS
 CSV_FIELDNAMES = [
     'smiles', 'raw_log_prob', 'aligned_log_prob', 'root_c_score',
     'aromatic_rings', 'h_acceptors', 'h_donors',
@@ -53,9 +46,9 @@ def run_one(search, llm, evaluator, temperature, iterations, out_dir):
     print(f"{'=' * 60}")
 
     valid_smiles, root = search.search(
-        initial_prompt="C",
+        initial_prompt=config.INITIAL_PROMPT,
         num_iterations=iterations,
-        top_k=5,
+        top_k=config.TOP_K,
         temperature=temperature,
     )
 
@@ -130,7 +123,7 @@ def main():
 
     # Initialise once, reuse across all runs
     evaluator = MolecularConstraintEvaluator(target_constraints=CONSTRAINTS)
-    llm = LLMInterface(model_name="entropy/gpt2_zinc_87m")
+    llm = LLMInterface(model_name=config.MODEL_NAME)
     search = GBFSGSSearch(llm=llm, evaluator=evaluator)
     print("✓ Components initialised")
 

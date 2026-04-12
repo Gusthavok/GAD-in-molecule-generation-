@@ -1,34 +1,43 @@
 # Temperature-Scaled GBFSGS for Constrained Molecular Generation
+### Temperature boosts search in highly gramarly constrained problems. 
 
-This repository implements a modified **Greedy Best First Search with Greedy Sampling (GBFSGS)** algorithm to tackle constrained de novo molecular generation. 
+This repository implements a modified **Greedy Best First Search with Greedy Sampling (GBFSGS)** algorithm for constrained de novo molecular generation.
 
-By wrapping a language model trained on chemical structures (`entropy/gpt2_zinc_87m`) in a dynamically updated search tree, this pipeline actively forces the model to generate valid SMILES strings that adhere to strict user-defined heuristic constraints (e.g., specific numbers of aromatic rings, hydrogen bond acceptors, RDKit graph validity).
+By wrapping a language model trained on chemical structures (`entropy/gpt2_zinc_87m`) in a dynamically updated search tree, the pipeline forces the model to generate valid SMILES strings that satisfy strict user-defined constraints (e.g., number of aromatic rings, hydrogen-bond donors/acceptors, LogP, molecular weight).
+
+This is a toy environment to explore the impact of temperature in the GBFSGS algorithm, a sort of Temperature Based Search with Greedy Sampling. 
 
 ## The Core Concept: Stochastic Traversal for Rapid Discovery
 
-The foundational algorithm, GBFSGS, is designed to align a Large Language Model's output with strict structural constraints by progressively building an approximation of the true Grammar-Aligned Decoding (GAD) distribution. It does this by updating the "expected future grammaticality" (the $c$-score) of nodes via fast, deterministic greedy rollouts.
+GBFSGS approximates the true Grammar-Aligned Decoding (GAD) distribution by progressively updating an "expected future grammaticality" score (the $c$-score) at each tree node via fast, deterministic greedy rollouts.
 
-**The Innovation:**
-Pure GBFSGS relies on a strict `argmax` selection to traverse the search tree. In complex, jagged probability landscapes like chemical space, this can cause the algorithm to get stuck exhaustively exploring the slightly-more-probable sub-branches of a local maximum (a "dead end") before it is allowed to backtrack.
+**The Innovation — Temperature-Scaled Traversal:**
+Pure GBFSGS uses strict `argmax` selection to traverse the tree and find the next leave that will the source of the next rollout. This procedure can trap the search in local maxima, with a too high number of branches to explore. To tackle this issue, this repository injects a temperature parameter $\tau$ at every routing junction:
 
-To overcome this "exploration vs. exploitation" bottleneck, this repository introduces **temperature-scaled stochastic traversal** during the leaf selection phase. 
+$$w_i = \bigl(P^\theta_i \cdot \tilde{c}_i\bigr)^{1/\tau}$$
 
-* **Exploitation:** The search remains heavily guided by the LLM's learned chemical priors ($P^\theta$) and the backpropagated success/failure constraints ($\tilde{c}$).
-* **Exploration:** By injecting a temperature parameter ($\tau$) at every routing junction down the tree, the algorithm occasionally bypasses rigid local maxima to explore secondary, highly-ranked branches. 
-* **The Result:** The pipeline rapidly discovers a massive, diverse volume of valid molecular candidates that satisfy hard semantic constraints without losing the $O(k)$ memory efficiency of the original greedy rollouts.
+- $\tau \to 0$: pure argmax (greedy / maximum exploitation)
+- $\tau = 1$: sampling proportional to the joint score
+- $\tau > 1$: increased exploration of lower-ranked branches
+
+*Note: When $\tau < 10^{-3}$ the implementation falls back to a direct argmax to avoid numerical overflow.*
+
+**The Result:** When addind some temperature, the pipeline rapidly discovers a diverse set of valid molecular candidates while retaining the $O(k)$ memory efficiency of the original greedy rollouts.
 
 ## Repository Structure
 
-The codebase is modular and split into model I/O, constraint evaluation, and search orchestration:
-
-* `main.py`: Entry point. Parses CLI arguments (`--temp`, `--iterations`), defines constraints, runs search, and writes post-analysis CSV files into `results/`.
-* `search.py`: Core Temperature-Scaled GBFSGS loop (leaf selection, expansion, greedy rollout, evaluation, backpropagation).
-* `gbfsgs_tree.py`: Tree node data structure (`GBFSGSNode`) and c-score update logic.
-* `llm_interface.py`: Hugging Face model wrapper (`entropy/gpt2_zinc_87m`) for top-k next-token probabilities, greedy rollout, and sequence log-probabilities.
-* `evaluator.py`: RDKit-based hard-constraint evaluator and molecular property extraction.
-* `generate_tree_graph.py`: Builds a compressed SMILES-prefix tree from a result CSV and renders it as an image using Graphviz.
-* `graphs/`: Output directory for generated tree visualizations.
-* `results/`: Output directory for CSV files produced by generation runs.
+| File | Purpose |
+|---|---|
+| `single_run.py` | Single-run entry point: CLI args, search, post-analysis CSV, diversity metrics |
+| `benchmark.py` | Multi-temperature sweep: runs the search for each $\tau$, saves per-temperature CSVs under `results/benchmark-<timestamp>/`, prints a summary table |
+| `search.py` | Temperature-scaled GBFSGS loop (leaf selection, expansion, rollout, backpropagation) |
+| `gbfsgs_tree.py` | `GBFSGSNode` data structure and $c$-score update logic |
+| `llm_interface.py` | Hugging Face wrapper for `entropy/gpt2_zinc_87m`: top-$k$ next-token probabilities, greedy rollout, sequence log-probabilities |
+| `evaluator.py` | RDKit-based hard-constraint evaluator and molecular property extraction |
+| `metrics.py` | Pairwise diversity metrics: Tanimoto similarity and $D_\text{LCA}$ distance (with random sampling for large sets) |
+| `generate_tree_graph.py` | Renders a compressed SMILES-prefix tree from a result CSV using Graphviz |
+| `results/` | Output directory for CSV files |
+| `graphs/` | Output directory for tree visualisations |
 
 ## Installation
 
@@ -41,65 +50,88 @@ The codebase is modular and split into model I/O, constraint evaluation, and sea
 2. Create and activate a virtual environment:
    ```bash
    python -m venv venv
-   source venv/bin/activate  # On Windows use: venv\Scripts\activate
+   source venv/bin/activate  # On Windows: venv\Scripts\activate
    ```
 
-3. Install system Graphviz (required by `generate_tree_graph.py`):
+3. Install system Graphviz (required to generate the graphs plot, in the file `generate_tree_graph.py`):
    ```bash
    sudo apt-get update && sudo apt-get install -y graphviz
    ```
 
-4. Install Python dependencies from `requirements.txt`:
+4. Install Python dependencies:
    ```bash
    pip install -r requirements.txt
    ```
-   *(Note: Ensure your PyTorch installation matches your CUDA version if you intend to run the LLM on a GPU.)*
+   *(Ensure your PyTorch installation matches your CUDA version if running on GPU.)*
 
 ## Usage
 
-### 1. Define Constraints
-In `main.py`, you can define your target chemical profile using the `MolecularConstraintEvaluator`. For example:
-```python
-constraints = {
-    'min_aromatic_rings': 2,
-   'min_h_acceptors': 2,
-   'min_h_donors': 2,
-   'max_h_acceptors': 10,
-   'max_h_donors': 5,
-   'max_logp': 5,
-   'max_molecular_weight': 400,
-}
-```
-
-### 2. Run the Search
-Execute the main orchestration script to begin building the tree and discovering molecules. 
+### Single run
 
 ```bash
-python main.py --temp 0.6 --iterations 1000
+python single_run.py --temp 0.6 --iterations 1000
 ```
 
-Argument reference:
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `--temp` | float | `0.7` | Traversal temperature $\tau$. `0` = pure argmax, higher = more exploration. |
+| `--iterations` | int | `500` | Number of GBFSGS iterations. |
 
-* `--temp` (float, default: `0.7`): traversal temperature. Lower values are greedier (more exploitation), higher values increase exploration.
-* `--iterations` (int, default: `500`): number of GBFSGS iterations.
+Output is written to `results/molecular_generation_<timestamp>.csv` containing valid SMILES, raw and aligned LLM log-probabilities, and molecular descriptors. Diversity metrics are printed to stdout and appended as `#`-comment lines at the end of the CSV.
 
-### 3. Post-Analysis
-Once the run is complete, `main.py` writes a CSV in `results/` containing:
-
-* valid SMILES
-* raw LLM log-probability
-* aligned log-probability
-* molecular descriptors used in filtering
-
-You can then render a tree graph from a results CSV:
+### Multi-temperature benchmark
 
 ```bash
-python generate_tree_graph.py results/molecular_generation_YYYYMMDD_HHMMSS.csv graphs/tree.png
+python benchmark.py --iterations 300 --temps 0.0 0.3 0.6 1.0
 ```
 
-Use one of your real CSV files from `results/` (for example `results/molecular_generation_20260412_194050.csv`).
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `--iterations` | int | `500` | Iterations per temperature. |
+| `--temps` | float list | `0.1 0.3 0.5 0.7 1.0 1.5 2.0` | Space-separated list of temperatures to sweep. |
 
-## References
+Results are saved under `results/benchmark-<timestamp>/`, one CSV per temperature. After all runs, a summary table is printed:
 
-1. **GBFSGS:** Killian Susini, Tristan Cazenave (2026). *Improving Grammar Constraints Generation Alignment by Sampling Highly Probable Playouts.*
-2. **GAD:** Park, K.; Wang, J.; Berg-Kirkpatrick, T.; Polikarpova, N.; and D’ Antoni, L. (2024). *Grammar-Aligned Decoding.*
+```
+================================================================================
+  Temp   Valid  Tanimoto mean±std (low=diverse)   D_LCA mean±std (high=diverse)
+--------------------------------------------------------------------------------
+     0      20                     0.532±0.090                   22.574±10.118
+   0.3      38                     0.437±0.144                   39.882±17.772
+   0.6      30                     0.426±0.152                   40.800±18.412
+     1      14                     0.436±0.206                   49.407±22.454
+================================================================================
+```
+
+### Tree visualisation
+
+```bash
+python generate_tree_graph.py results/molecular_generation_<timestamp>.csv graphs/tree.png
+```
+
+Prefix nodes are rendered as small grey boxes labelled with the SMILES delta; leaf nodes (valid molecules) are shown in green with the full SMILES string.
+
+## Diversity Metrics
+
+`metrics.py` provides two pairwise diversity metrics computed over the set of valid SMILES:
+
+**Tanimoto similarity** (lower = more diverse)
+Mean pairwise Tanimoto similarity over Morgan fingerprints (radius 2, 2048 bits). A value near 0 means the molecules are structurally dissimilar; near 1 means near-duplicate scaffolds.
+
+This metric measure the diversity in terms of molecules. It is then a diversity metric specific to Molecular Generation. 
+
+**$D_\text{LCA}$ distance** (higher = more diverse)
+Character-level trie distance via the longest common prefix:
+
+$$D_\text{LCA}(A, B) = |A| + |B| - 2 \cdot |\text{LCP}(A, B)|$$
+
+A larger value means the SMILES strings diverge early in the trie, indicating broader structural coverage.
+
+This metric measure the diversity Token wise. Therefore, it is a diversity analysis from a LLM generation point of vue. 
+
+
+Both metrics use random pair sampling (default cap: 5 000 pairs, seed 42) when the full $\binom{n}{2}$ would exceed the cap, and clearly label such estimates. When fewer than 2 molecules are found, worst-case values are reported (Tanimoto = 1.0, $D_\text{LCA}$ = 0.0).
+
+## Orifinal Paper
+
+**GBFSGS:** Killian Susini, Tristan Cazenave (2026). *Improving Grammar Constraints Generation Alignment by Sampling Highly Probable Playouts.*

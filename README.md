@@ -4,7 +4,7 @@
 *This README first presents the motivation and main results, then describes the code structure, and finally explains how to set up the repository for further experiments.*
 
 
-This repository implements a modified **Greedy Best First Search with Greedy Sampling (GBFSGS)** algorithm for constrained de novo molecular generation.
+This repository implements a modified **Greedy Best First Search with Greedy Sampling** (GBFSGS, from the paper *Improving Grammar Constraints Generation Alignment by Sampling Highly Probable Playouts*) algorithm for constrained de novo molecular generation.
 
 By wrapping a language model trained on chemical structures (`entropy/gpt2_zinc_87m`) in a dynamically updated search tree, the pipeline forces the model to generate valid SMILES strings that satisfy strict user-defined constraints (e.g., number of aromatic rings, hydrogen-bond donors/acceptors, LogP, molecular weight).
 
@@ -26,6 +26,27 @@ $$w_i = \bigl(P^\theta_i \cdot \tilde{c}_i\bigr)^{1/\tau}$$
 *Note: When $\tau < 10^{-3}$ the implementation falls back to a direct argmax to avoid numerical overflow.*
 
 **The Result:** When adding some temperature, the pipeline rapidly discovers a diverse set of valid molecular candidates while retaining the $O(k)$ memory efficiency of the original greedy rollouts.
+
+## Diversity Metrics
+
+Two metrics are considered to analyse the diversity over the set of valid SMILES:
+
+**Tanimoto similarity** (lower = more diverse)
+Mean pairwise Tanimoto similarity over Morgan fingerprints (radius 2, 2048 bits). A value near 0 means the molecules are structurally dissimilar; near 1 means near-duplicate scaffolds.
+
+This metric measures the diversity in terms of molecules. It is then a diversity metric specific to Molecular Generation. 
+
+**$D_\text{LCA}$ distance** (higher = more diverse)
+Character-level trie distance via the longest common prefix:
+
+$$D_\text{LCA}(A, B) = |A| + |B| - 2 \cdot |\text{LCP}(A, B)|$$
+
+A larger value means the SMILES strings diverge early in the trie, indicating broader structural coverage.
+
+This metric measures the diversity token-wise. Therefore, it is a diversity analysis from an LLM generation point of view. 
+
+
+Both metrics use random pair sampling (default cap: 5 000 pairs, seed 42) when the full $\binom{n}{2}$ would exceed the cap, and clearly label such estimates. When fewer than 2 molecules are found, worst-case values are reported (Tanimoto = 1.0, $D_\text{LCA}$ = 0.0).
 
 ## Results
 
@@ -215,27 +236,6 @@ python generate_tree_graph.py results/molecular_generation_<timestamp>.csv graph
 ```
 
 Prefix nodes are rendered as small grey boxes labelled with the SMILES delta; leaf nodes (valid molecules) are shown in green with the full SMILES string.
-
-## Diversity Metrics
-
-`metrics.py` provides two pairwise diversity metrics computed over the set of valid SMILES:
-
-**Tanimoto similarity** (lower = more diverse)
-Mean pairwise Tanimoto similarity over Morgan fingerprints (radius 2, 2048 bits). A value near 0 means the molecules are structurally dissimilar; near 1 means near-duplicate scaffolds.
-
-This metric measures the diversity in terms of molecules. It is then a diversity metric specific to Molecular Generation. 
-
-**$D_\text{LCA}$ distance** (higher = more diverse)
-Character-level trie distance via the longest common prefix:
-
-$$D_\text{LCA}(A, B) = |A| + |B| - 2 \cdot |\text{LCP}(A, B)|$$
-
-A larger value means the SMILES strings diverge early in the trie, indicating broader structural coverage.
-
-This metric measures the diversity token-wise. Therefore, it is a diversity analysis from an LLM generation point of view. 
-
-
-Both metrics use random pair sampling (default cap: 5 000 pairs, seed 42) when the full $\binom{n}{2}$ would exceed the cap, and clearly label such estimates. When fewer than 2 molecules are found, worst-case values are reported (Tanimoto = 1.0, $D_\text{LCA}$ = 0.0).
 
 ## Original Paper
 

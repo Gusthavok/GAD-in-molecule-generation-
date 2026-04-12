@@ -1,5 +1,5 @@
 """
-Main orchestration script for GBFSGS molecular generation.
+Single-run GBFSGS molecular generation.
 """
 import argparse
 import csv
@@ -9,6 +9,7 @@ from datetime import datetime
 
 from evaluator import MolecularConstraintEvaluator
 from llm_interface import LLMInterface
+from metrics import print_metrics
 from search import GBFSGSSearch
 
 
@@ -19,7 +20,7 @@ if __name__ == "__main__":
     parser.add_argument("--iterations", type=int, default=500,
                         help="Number of search iterations (default: 500)")
     args = parser.parse_args()
-    # Define molecular constraints
+
     constraints = {
         'min_aromatic_rings': 2,
         'min_h_acceptors': 2,
@@ -30,7 +31,6 @@ if __name__ == "__main__":
         'max_molecular_weight': 400,
     }
 
-    # Initialize components
     print("Initializing GBFSGS molecular generation system...")
     print(f"Target constraints: {constraints}")
     print(f"Traversal temperature: {args.temp}")
@@ -45,7 +45,6 @@ if __name__ == "__main__":
     search = GBFSGSSearch(llm=llm, evaluator=evaluator)
     print("✓ GBFSGS search algorithm initialized")
 
-    # Run search
     print("\nStarting molecular generation search...")
     print("=" * 60)
 
@@ -56,7 +55,6 @@ if __name__ == "__main__":
         temperature=args.temp
     )
 
-    # Print results
     print("=" * 60)
     print(f"\nSearch complete! Found {len(valid_smiles)} valid molecules:")
     if valid_smiles:
@@ -66,7 +64,7 @@ if __name__ == "__main__":
         print("  No valid molecules found in this search run.")
 
     # Post-analysis: aligned probabilities
-    print("\n--- Final Aligned Probabilities ---")
+    print("\n--- Aligned Probabilities ---")
     root_c_score = final_root.c_score
     results_data = []
 
@@ -94,6 +92,7 @@ if __name__ == "__main__":
             print(f"  -> Aligned Log-Prob:     {aligned_log_prob:.4f}\n")
 
     # Save results to CSV
+    csv_filename = None
     if results_data:
         os.makedirs("results", exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -112,3 +111,21 @@ if __name__ == "__main__":
                 writer.writerow(result)
 
         print(f"\n✓ Results saved to: {csv_filename}")
+
+    # Diversity metrics
+    if valid_smiles:
+        metrics = print_metrics(list(valid_smiles))
+        if csv_filename:
+            with open(csv_filename, 'a') as f:
+                tan  = metrics.get('tanimoto')
+                dlca = metrics.get('dlca')
+                if tan:
+                    f.write(f"# Tanimoto: mean={tan['mean']:.4f} std={tan['std']:.4f} "
+                            f"q25={tan['q25']:.4f} median={tan['median']:.4f} "
+                            f"q75={tan['q75']:.4f} sampled={tan['sampled']}\n")
+                if dlca:
+                    f.write(f"# D_LCA:    mean={dlca['mean']:.4f} std={dlca['std']:.4f} "
+                            f"q25={dlca['q25']:.4f} median={dlca['median']:.4f} "
+                            f"q75={dlca['q75']:.4f} sampled={dlca['sampled']}\n")
+
+    print("\nDone!")

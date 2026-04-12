@@ -41,19 +41,31 @@ class GBFSGSSearch:
 
         while current_node.is_expanded and len(current_node.children) > 0:
             children_list = list(current_node.children.values())
-            weights = []
-            for child in children_list:
-                if child.c_score == 0.0:
-                    weights.append(0.0)
-                else:
-                    base_score = child.p_theta * child.c_score
-                    weights.append(base_score ** (1.0 / temperature))
 
-            if sum(weights) == 0:
-                # All paths are dead ends; return current node so it can be pruned
-                break
+            if temperature < 1e-3:
+                # Near-zero temperature: pure argmax to avoid overflow
+                best_child = max(
+                    children_list,
+                    key=lambda c: c.p_theta * c.c_score if c.c_score > 0.0 else 0.0
+                )
+                if best_child.c_score == 0.0:
+                    # All paths are dead ends
+                    break
+            else:
+                weights = []
+                for child in children_list:
+                    if child.c_score == 0.0:
+                        weights.append(0.0)
+                    else:
+                        base_score = child.p_theta * child.c_score
+                        weights.append(base_score ** (1.0 / temperature))
 
-            best_child = random.choices(population=children_list, weights=weights, k=1)[0]
+                if sum(weights) == 0:
+                    # All paths are dead ends; return current node so it can be pruned
+                    break
+
+                best_child = random.choices(population=children_list, weights=weights, k=1)[0]
+
             current_seq_p_theta *= best_child.p_theta
             current_node = best_child
 

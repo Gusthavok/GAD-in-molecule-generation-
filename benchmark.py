@@ -21,6 +21,7 @@ from datetime import datetime
 
 from evaluator import MolecularConstraintEvaluator
 from llm_interface import LLMInterface
+from metrics import tanimoto_diversity, dlca_diversity
 from search import GBFSGSSearch
 
 
@@ -46,7 +47,7 @@ CSV_FIELDNAMES = [
 
 
 def run_one(search, llm, evaluator, temperature, iterations, out_dir):
-    """Run a single search and save results to a CSV."""
+    """Run a single search and save results to a CSV. Returns (n_valid, metrics_dict)."""
     print(f"\n{'=' * 60}")
     print(f"  Temperature: {temperature}  |  Iterations: {iterations}")
     print(f"{'=' * 60}")
@@ -77,6 +78,19 @@ def run_one(search, llm, evaluator, temperature, iterations, out_dir):
             **properties,
         })
 
+    # Diversity metrics (returns worst-case if < 2 molecules)
+    smiles_list = list(valid_smiles)
+    tan  = tanimoto_diversity(smiles_list)
+    dlca = dlca_diversity(smiles_list)
+
+    pm = "\u00b1"
+    def _fmt(d):
+        tag = ' [est]' if d['sampled'] else ''
+        return f"{d['mean']:.3f}{pm}{d['std']:.3f}{tag}"
+
+    print(f"  Tanimoto (low=diverse) : {_fmt(tan)}")
+    print(f"  D_LCA    (high=diverse): {_fmt(dlca)}")
+
     # Save CSV
     temp_tag = f"{temperature:.4f}".rstrip('0').rstrip('.')
     csv_path = os.path.join(out_dir, f"molecular_generation_temperature_{temp_tag}.csv")
@@ -85,11 +99,17 @@ def run_one(search, llm, evaluator, temperature, iterations, out_dir):
         writer.writeheader()
         f.write(f"# Constraints: {CONSTRAINTS}\n")
         f.write(f"# Temperature: {temperature}  Iterations: {iterations}\n")
+        f.write(f"# Tanimoto: mean={tan['mean']:.4f} std={tan['std']:.4f} "
+                f"q25={tan['q25']:.4f} median={tan['median']:.4f} "
+                f"q75={tan['q75']:.4f} sampled={tan['sampled']}\n")
+        f.write(f"# D_LCA:    mean={dlca['mean']:.4f} std={dlca['std']:.4f} "
+                f"q25={dlca['q25']:.4f} median={dlca['median']:.4f} "
+                f"q75={dlca['q75']:.4f} sampled={dlca['sampled']}\n")
         for row in results:
             writer.writerow(row)
 
     print(f"  → Saved: {csv_path}")
-    return len(valid_smiles)
+    return len(valid_smiles), {'tanimoto': tan, 'dlca': dlca}
 
 
 def main():
@@ -116,16 +136,23 @@ def main():
 
     summary = []
     for temp in args.temps:
-        n = run_one(search, llm, evaluator, temp, args.iterations, out_dir)
-        summary.append((temp, n))
+        n, metrics = run_one(search, llm, evaluator, temp, args.iterations, out_dir)
+        summary.append((temp, n, metrics))
 
-    # Print summary table
-    print(f"\n{'=' * 40}")
-    print(f"{'Temperature':>12}  {'Valid molecules':>15}")
-    print(f"{'-' * 40}")
-    for temp, n in summary:
-        print(f"{temp:>12.4g}  {n:>15}")
-    print(f"{'=' * 40}")
+    # Summary table
+    pm = "\u00b1"  # ± — defined outside f-string to avoid SyntaxError
+    tan_hdr = f"Tanimoto mean{pm}std (low=diverse)"
+    dlca_hdr = f"D_LCA mean{pm}std (high=diverse)"
+    sep = "=" * 80
+    print(f"\n{sep}")
+    print(f"{'Temp':>6}  {'Valid':>6}  {tan_hdr:>30}  {dlca_hdr:>30}")
+    print("-" * 80)
+    for temp, n, m in summary:
+        def _s(d):
+            if d is None: return 'n/a'
+            return f"{d['mean']:.3f}{pm}{d['std']:.3f}"
+        print(f"{temp:>6.4g}  {n:>6}  {_s(m['tanimoto']):>30}  {_s(m['dlca']):>30}")
+    print(sep)
     print(f"\nAll results saved in: {out_dir}/")
 
 

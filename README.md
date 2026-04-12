@@ -10,6 +10,23 @@ By wrapping a language model trained on chemical structures (`entropy/gpt2_zinc_
 
 This is a toy environment to explore the impact of temperature in the GBFSGS algorithm, a sort of Temperature Based Search with Greedy Sampling. 
 
+## The Core Concept: Stochastic Traversal for Rapid Discovery
+
+GBFSGS approximates the true Grammar-Aligned Decoding (GAD) distribution by progressively updating an "expected future grammaticality" score (the $c$-score) at each tree node via fast, deterministic greedy rollouts.
+
+**The Innovation — Temperature-Scaled Traversal:**
+Pure GBFSGS uses strict `argmax` selection to traverse the tree and find the next leaf that will be the source of the next rollout. This procedure can trap the search in local maxima, with a too high number of branches to explore. To tackle this issue, this repository injects a temperature parameter $\tau$ at every routing junction:
+
+$$w_i = \bigl(P^\theta_i \cdot \tilde{c}_i\bigr)^{1/\tau}$$
+
+- $\tau \to 0$: pure argmax (greedy / maximum exploitation)
+- $\tau = 1$: sampling proportional to the joint score
+- $\tau > 1$: increased exploration of lower-ranked branches
+
+*Note: When $\tau < 10^{-3}$ the implementation falls back to a direct argmax to avoid numerical overflow.*
+
+**The Result:** When adding some temperature, the pipeline rapidly discovers a diverse set of valid molecular candidates while retaining the $O(k)$ memory efficiency of the original greedy rollouts.
+
 ## Results
 
 All experiments use the default configuration (`config.py`) and the temperature sweep `[0.0, 0.3, 0.6, 1.0, 1.5, 2.0]`. **Valid** counts the molecules that satisfy all hard constraints defined in `config.py`.
@@ -73,23 +90,6 @@ The prefix trees below make the temperature effect immediately visible. Each gre
 ![Tree at τ=0.6](graphs/iteration400-temp0.6.png)
 
 The graphs for other temperatures are available in graphs/
-
-## The Core Concept: Stochastic Traversal for Rapid Discovery
-
-GBFSGS approximates the true Grammar-Aligned Decoding (GAD) distribution by progressively updating an "expected future grammaticality" score (the $c$-score) at each tree node via fast, deterministic greedy rollouts.
-
-**The Innovation — Temperature-Scaled Traversal:**
-Pure GBFSGS uses strict `argmax` selection to traverse the tree and find the next leaf that will be the source of the next rollout. This procedure can trap the search in local maxima, with a too high number of branches to explore. To tackle this issue, this repository injects a temperature parameter $\tau$ at every routing junction:
-
-$$w_i = \bigl(P^\theta_i \cdot \tilde{c}_i\bigr)^{1/\tau}$$
-
-- $\tau \to 0$: pure argmax (greedy / maximum exploitation)
-- $\tau = 1$: sampling proportional to the joint score
-- $\tau > 1$: increased exploration of lower-ranked branches
-
-*Note: When $\tau < 10^{-3}$ the implementation falls back to a direct argmax to avoid numerical overflow.*
-
-**The Result:** When adding some temperature, the pipeline rapidly discovers a diverse set of valid molecular candidates while retaining the $O(k)$ memory efficiency of the original greedy rollouts.
 
 ## Repository Structure
 

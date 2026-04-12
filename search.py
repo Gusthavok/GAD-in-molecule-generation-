@@ -1,7 +1,9 @@
 """
 GBFSGS Search Algorithm Implementation
 """
+import random
 from typing import List, Tuple
+from tqdm import tqdm
 from gbfsgs_tree import GBFSGSNode
 from llm_interface import LLMInterface
 from evaluator import MolecularConstraintEvaluator
@@ -23,36 +25,39 @@ class GBFSGSSearch:
         self.llm = llm
         self.evaluator = evaluator
     
-    def _select_best_leaf(self, root: GBFSGSNode) -> GBFSGSNode:
+    def _select_best_leaf(self, root: GBFSGSNode, temperature: float = 1.0) -> tuple[GBFSGSNode, float]:
         """
-        Select the best unexpanded leaf node by traversing down the tree.
-        
+        Select an unexpanded leaf node via temperature-scaled stochastic traversal.
+
         Args:
             root: The root node of the search tree.
-        
+            temperature: Softmax temperature; lower values are greedier.
+
         Returns:
-            The best unexpanded leaf node.
+            Tuple of (selected leaf node, accumulated sequence p_theta).
         """
         current_node = root
         current_seq_p_theta = 1.0
-        
-        # Traverse down while the current node is expanded and has children
+
         while current_node.is_expanded and len(current_node.children) > 0:
-            best_child = None
-            best_score = -float('inf')
-            
-            # Evaluate each child and select the one with highest score
-            for child in current_node.children.values():
-                score = (current_seq_p_theta * child.p_theta) * child.c_score
-                if score > best_score:
-                    best_score = score
-                    best_child = child
-            
-            # Move to the best child
+            children_list = list(current_node.children.values())
+            weights = []
+            for child in children_list:
+                if child.c_score == 0.0:
+                    weights.append(0.0)
+                else:
+                    base_score = child.p_theta * child.c_score
+                    weights.append(base_score ** (1.0 / temperature))
+
+            if sum(weights) == 0:
+                # All paths are dead ends; return current node so it can be pruned
+                break
+
+            best_child = random.choices(population=children_list, weights=weights, k=1)[0]
             current_seq_p_theta *= best_child.p_theta
             current_node = best_child
-        
-        return current_node
+
+        return current_node, current_seq_p_theta
     
     def _backpropagate(self, node: GBFSGSNode) -> None:
         """
@@ -66,10 +71,11 @@ class GBFSGSSearch:
             node = node.parent
     
     def search(
-        self, 
-        initial_prompt: str = "C", 
-        num_iterations: int = 50, 
-        top_k: int = 5
+        self,
+        initial_prompt: str = "C",
+        num_iterations: int = 50,
+        top_k: int = 5,
+        temperature: float = 0.7
     ) -> tuple:
         """
         Execute the GBFSGS search algorithm to find valid molecules.
@@ -92,9 +98,9 @@ class GBFSGSSearch:
         valid_smiles = set()
         
         # Main search loop
-        for iteration in range(num_iterations):
-            # Select the best leaf node
-            leaf_node = self._select_best_leaf(root)
+        for iteration in tqdm(range(num_iterations), desc="Search", unit="iter"):
+            # Select the best leaf node via stochastic traversal
+            leaf_node, _ = self._select_best_leaf(root, temperature=temperature)
             
             # Reconstruct the prefix sequence
             prefix_ids = base_input_ids[:-1] + leaf_node.get_sequence_ids()

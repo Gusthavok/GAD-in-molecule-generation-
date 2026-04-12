@@ -1,0 +1,5 @@
+torch
+transformers
+rdkit-pypi
+tqdm
+graphviz

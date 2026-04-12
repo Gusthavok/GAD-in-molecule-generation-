@@ -1,6 +1,7 @@
 """
 Main orchestration script for GBFSGS molecular generation.
 """
+import argparse
 import csv
 import math
 import os
@@ -12,20 +13,28 @@ from search import GBFSGSSearch
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="GBFSGS molecular generation")
+    parser.add_argument("--temp", type=float, default=0.7,
+                        help="Traversal temperature (default: 0.7; lower = greedier)")
+    parser.add_argument("--iterations", type=int, default=500,
+                        help="Number of search iterations (default: 500)")
+    args = parser.parse_args()
     # Define molecular constraints
     constraints = {
-        'min_aromatic_rings': 0,
+        'min_aromatic_rings': 2,
         'min_h_acceptors': 2,
-        'min_h_donors': 1,
+        'min_h_donors': 2,
         'max_h_acceptors': 10,
         'max_h_donors': 5,
         'max_logp': 5,
-        'max_molecular_weight': 200,
+        'max_molecular_weight': 400,
     }
 
     # Initialize components
     print("Initializing GBFSGS molecular generation system...")
     print(f"Target constraints: {constraints}")
+    print(f"Traversal temperature: {args.temp}")
+    print(f"Iterations: {args.iterations}")
 
     evaluator = MolecularConstraintEvaluator(target_constraints=constraints)
     print("✓ Molecular constraint evaluator initialized")
@@ -42,8 +51,9 @@ if __name__ == "__main__":
 
     valid_smiles, final_root = search.search(
         initial_prompt="C",
-        num_iterations=500,
-        top_k=5
+        num_iterations=args.iterations,
+        top_k=5,
+        temperature=args.temp
     )
 
     # Print results
